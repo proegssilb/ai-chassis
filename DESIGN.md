@@ -340,30 +340,49 @@ just whatever tool call falls out the other end.
 
 ## 7. Open questions (tracking)
 
-- What does the invocation contract for middleware actually look like at
-  the substrate level (HTTP-uniform interface vs. schema + per-substrate
-  adapters)? (§3.3 — the biggest open item; the two-pass *shape* of the
-  contract is settled, the wire-level details are not.)
-- How is a middleware's response-phase call correlated with its own earlier
+> **Canonical tracker:** [docs/questions/](docs/questions/README.md) —
+> one numbered file per question, with its current state and the dated
+> history of the discussions that argued it. New questions go there
+> first (see AGENTS.md).
+
+- [0001](docs/questions/0001-v1-middleware-substrate.md) — which
+  single substrate (if any) V1 targets first: Docker, compose, Wasm, or
+  HTTP, given each has a different cost to stand up a first working
+  example. (§3.2)
+- [0002](docs/questions/0002-middleware-contract-wire-format.md) —
+  what the invocation contract looks like at the substrate level
+  (HTTP-uniform interface vs. schema + per-substrate adapters).
+  (§3.3 — the biggest open item; the two-pass *shape* is settled, the
+  wire-level details are not.)
+- [0003](docs/questions/0003-two-pass-correlation-id.md) — how a
+  middleware's response-phase call is correlated with its own earlier
   request-phase call when the two happen as separate invocations of a
-  separate external process? (§3.3)
-- How does middleware signal its lack of participation in a hook event?
-- How does the response phase interact with streaming responses — does it
-  run once on the full response (simple, kills streaming) or per-chunk
-  (streaming-friendly, harder for middleware to reason about)?
-- Is the middleware pipeline linear, a DAG, or something that allows
-  short-circuiting / fan-out — and how does short-circuiting interact with
-  a response phase that expects to walk back out through the stack it
-  entered?
-- Heavy vs. light recursion for middleware-triggered loops (§3.5): does a
-  loop re-enter the whole stack from the top, or only the layer that
-  triggered it and everything inward of it — and how does the engine track
-  where "re-entry" starts for the light case?
-- How does a middleware-triggered loop terminate — max iterations, a
-  timeout, a middleware declining to loop again, some combination? (§3.5)
-- Which single substrate (if any) should V1 target first — Docker, Wasm, or
-  HTTP — given each has a different cost to stand up a first working
-  example?
-- What does the TOML schema actually need to express to be a *complete*
-  system definition (middleware graph + config + backend connection), and
-  what's the minimum viable version of that for V1?
+  separate external process. (§3.3)
+- [0004](docs/questions/0004-middleware-non-participation-signaling.md)
+  — how middleware signals its lack of participation in a hook event.
+- [0005](docs/questions/0005-streaming-through-response-phase.md) —
+  whether the response phase runs once on the full response (simple,
+  kills streaming) or per-chunk (streaming-friendly, harder for
+  middleware to reason about). (§3.3)
+- [0006](docs/questions/0006-pipeline-shape-linear-vs-dag.md) —
+  whether the pipeline is linear, a DAG, or allows short-circuiting /
+  fan-out, and how short-circuiting interacts with a response phase that
+  expects to walk back out through the stack it entered.
+- [0007](docs/questions/0007-heavy-vs-light-recursion.md) — heavy vs.
+  light recursion for middleware-triggered loops: does a loop re-enter
+  the whole stack from the top, or only the layer that triggered it and
+  everything inward of it — and how does the engine track where
+  "re-entry" starts for the light case? (§3.5)
+- [0008](docs/questions/0008-loop-termination.md) — how a
+  middleware-triggered loop terminates: max iterations, a timeout, a
+  middleware declining to loop again, some combination? (§3.5)
+- [0013](docs/questions/0013-toml-schema-completeness.md) — what the
+  TOML schema actually needs to express to be a *complete* system
+  definition (middleware graph + config + backend connection), and
+  what's the minimum viable version of that for V1. (§3.1)
+
+IR and client-API questions (raised with [ADR 0001](docs/adrs/0001-native-interchange-format-for-context-windows.md)):
+[0009](docs/questions/0009-ir-block-type-inventory.md),
+[0010](docs/questions/0010-ir-system-shape.md),
+[0011](docs/questions/0011-provenance-rewrite-semantics.md),
+[0012](docs/questions/0012-public-api-surface.md).
