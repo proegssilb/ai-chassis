@@ -48,7 +48,10 @@ Core shape:
    multi-loop turns of §3.5, used to correlate request- and
    response-phase middleware calls.
 - **`provenance`** on blocks: `{ middleware, source }`, so downstream
-   middleware can attribute, filter, or strip injected context.
+   middleware can attribute, filter, or strip injected context. It is
+   **stamped by the engine, never written by middleware** — the engine
+   sees at each stack position who emitted and touched each block
+   (lifecycle rule open: 0011).
 - A unified **`stop_reason`** enum: `end_turn`, `tool_call`,
   `max_tokens`, `stop_sequence`, `filtered`.
 
