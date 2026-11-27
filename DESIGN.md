@@ -94,20 +94,12 @@ config is genuinely describing *which independently-developed pieces* make
 up this system — closer to how a docker-compose file names images than how
 a settings file names booleans.
 
-Candidate execution substrates for those processes (not yet committed to
-one):
-
-- **Docker containers** — mature, well-understood isolation, heavyweight.
-- **Docker compose stack** - More flexibly allows complex subsystems to act
-  as middleware, vs forcing subsystems into multi-process docker containers.
-- **Wasm runtimes** — lightweight, fast startup, sandboxed, less mature
-  ecosystem for arbitrary middleware logic.
-- **Remote HTTP servers** — no isolation story of its own (relies on
-  network boundaries), simplest to integrate, easiest to reuse existing
-  services as middleware.
-
-The engine may end up supporting more than one substrate rather than
-picking a single one — see the open problem below.
+In a slightly ironic choice, docker containers are the first supported way
+of dealing with middleware. There are two high-level modes of operation: use
+an already existing container, or spin up a docker-compose stack (possibly of
+one container). This allows for ai-chassis to both manage middleware for you,
+and for teams with enhanced security requirements to make sure their setups
+are tuned properly.
 
 ### 3.3 Invocation contract: two-pass, onion-shaped
 
@@ -345,10 +337,10 @@ just whatever tool call falls out the other end.
 > history of the discussions that argued it. New questions go there
 > first (see AGENTS.md).
 
-- [0001](docs/questions/0001-v1-middleware-substrate.md) — which
-  single substrate (if any) V1 targets first: Docker, compose, Wasm, or
-  HTTP, given each has a different cost to stand up a first working
-  example. (§3.2)
+- ~~[0001](docs/questions/0001-v1-middleware-substrate.md)~~ — *resolved*
+  by [ADR 0002](docs/adrs/0002-connection-oriented-middleware-substrate.md):
+  the engine is connection-oriented — reach a URL-to-compose file or an
+  already-running container + port, rather than picking one substrate. (§3.2)
 - [0002](docs/questions/0002-middleware-contract-wire-format.md) —
   what the invocation contract looks like at the substrate level
   (HTTP-uniform interface vs. schema + per-substrate adapters).

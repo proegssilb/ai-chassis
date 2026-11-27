@@ -23,7 +23,7 @@ line — it is not a restatement of the filename.
 
 | # | Question | Status |
 |---|----------|--------|
-| [0001](./0001-v1-middleware-substrate.md) | Which execution substrate (Docker, compose, Wasm, remote HTTP) V1 targets first? | open |
+| [0001](./0001-v1-middleware-substrate.md) | How the engine runs middleware — resolved: connection-oriented (reach a URL-to-compose or a running container + port), per [ADR 0002](../adrs/0002-connection-oriented-middleware-substrate.md). | resolved |
 | [0002](./0002-middleware-contract-wire-format.md) | Is the middleware contract one HTTP-uniform interface, or a transport-independent schema with per-substrate adapters? | open |
 | [0003](./0003-two-pass-correlation-id.md) | How does a response-phase invocation identify the request-phase invocation it is the other half of? | open |
 | [0004](./0004-middleware-non-participation-signaling.md) | How does a middleware declare "I don't participate in this hook"? | open |
@@ -42,5 +42,5 @@ line — it is not a restatement of the filename.
 - **Invocation contract** (DESIGN.md §3.3): 0002, 0003, 0004, 0005
 - **Pipeline shape & recursion** (DESIGN.md §3.5): 0006, 0007, 0008
 - **IR & client API** (ADR 0001): 0009, 0010, 0011, 0012
-- **Substrate** (DESIGN.md §3.2): 0001
+- **Substrate** (DESIGN.md §3.2): 0001 — resolved by [ADR 0002](../adrs/0002-connection-oriented-middleware-substrate.md)
 - **System definition format** (DESIGN.md §3.1): 0013
