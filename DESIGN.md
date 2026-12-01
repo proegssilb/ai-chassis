@@ -69,15 +69,16 @@ system, not just config for a single component.
 
 The V1 deliverable is an engine that can **export and import an entire AI
 system definition as a single TOML file.** The config file is not "settings
-for the engine" — it *is* the portable definition of the system: which
-middleware are wired in, their order, their individual configuration, and
-which inference backend(s) the assembled pipeline calls.
+for the engine" — it defines the overall system structure, minus state and
+secrets: which middleware are wired in, their order, their individual 
+configuration, and which inference backend(s) the assembled pipeline calls.
 
 This gives the project a concrete, testable definition of done for V1: take
 a running system, make sure it can forward a conversation correctly, export
 its config, hand the file to someone else (or another instance), import it,
-and get the same system back — same middleware stack, same behavior against
-the same set of example conversations.
+and get the same system structure back — same middleware stack, same
+behavior against the same set of example conversations (once state of stateful
+middleware is accounted for).
 
 ### 3.2 Middleware are external processes, not library code
 

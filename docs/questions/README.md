@@ -36,11 +36,17 @@ line — it is not a restatement of the filename.
 | [0011](./0011-provenance-rewrite-semantics.md) | What happens to a block's provenance when another middleware rewrites or drops it? | open |
 | [0012](./0012-public-api-surface.md) | Is the IR the client API as-is, or does a thin wrapper hide engine-internal fields? | open |
 | [0013](./0013-toml-schema-completeness.md) | What is the minimum TOML schema that makes export/import round-trip a complete system definition? | open |
+| [0014](./0014-backend-capability-discovery.md) | How does tool-orchestration middleware learn the current backend's tool-calling capability, given it never interacts with the backend? | open |
+| [0015](./0015-responsibility-inventory.md) | What conversation-adjacent responsibilities exist in a deployed AI product, and which layer (engine / middleware / adapter / client / deployer) owns each? | open |
+| [0016](./0016-middleware-failure-modes.md) | What does the engine do when a middleware crashes, hangs, times out, or emits malformed output — in either phase, mid-unwind, or mid-loop? | open |
 
 ## Groups
 
 - **Invocation contract** (DESIGN.md §3.3): 0002, 0003, 0004, 0005
 - **Pipeline shape & recursion** (DESIGN.md §3.5): 0006, 0007, 0008
 - **IR & client API** (ADR 0001): 0009, 0010, 0011, 0012
+- **Backend capability** (DESIGN.md §3.5, ADR 0001 adapter boundary): 0014
 - **Substrate** (DESIGN.md §3.2): 0001 — resolved by [ADR 0002](../adrs/0002-connection-oriented-middleware-substrate.md)
 - **System definition format** (DESIGN.md §3.1): 0013
+- **Identity & responsibility ownership**: 0015
+- **Failure handling**: 0016
