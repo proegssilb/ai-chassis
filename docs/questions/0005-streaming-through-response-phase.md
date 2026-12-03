@@ -6,72 +6,24 @@ The streaming model is chosen and specified in the middleware contract (0002): w
 
 # Details
 
-## Candidates
-From DESIGN.md §3.3:
-- **(a) Full response, once.** Simple and uniform, but no token streaming.
-- **(b) Per chunk.** Streaming-friendly, but middleware sees a partial response and must reason about incrementally arriving blocks.
-- **(c) IR event stream** (raised in the ADR 0001 discussion). Middleware filters, annotates and forwards a stream of IR block events. Streaming-friendly and shape-stable.
+## Proposed mechanism
 
-The objection to (c), that it pushes IR/schema knowledge into middleware, is accepted as a cost:
-1. Any middleware is written for ai-chassis anyway, so it already carries contract knowledge.
-2. Streaming through middleware is an ai-chassis-specific problem. Generic streaming middleware isn't a real use case, since about 90% of the time the stream can simply be buffered.
+ADR 0004 now carries the candidate protocol previously developed here: separate request/response document streams, `begin` identity, `(op, path, value)` state synchronization, pass/buffer/flush/block/break/lock policy, typed content operations, stable internal array IDs, and per-path commit frontiers. Provenance is engine-owned read-only synchronized state; its lifecycle remains 0011. Correlation and per-stream state guarantees remain 0003, and non-participation declarations remain 0004.
 
-## Shape of option (c)
-Middleware expresses its work as **(op, path, value) patches against the growing IR tree**. json-patch's op/path/value shape is right; its op set is not.
+These are proposals, not accepted decisions. ADR 0004 is the current IR state-sync candidate; the original choice among full-document hooks, per-chunk processing, and IR events remains open until a streaming model is selected.
 
-**Governing principle:** the wire format is **state sync, not the means by which middleware is written**. It keeps engine and middleware in agreement about the state of an in-flight response. Middleware logic, such as detection and matching, stays off the wire.
+## Reassembly across middleware layers
 
-### Stream-policy ops (bidirectional)
-| Op | Meaning |
-|---|---|
-| Begin | Chassis → middleware: a document stream is starting. This is the chance to allocate memory and to Buffer or Pass on `/` before any content flows. Sent for both the request and the response, which are separate documents. |
-| Pass | Middleware doesn't care about this path. |
-| Buffer | Chassis accumulates data on this path and stops it from proceeding through the chain. |
-| Flush | Release a buffer. |
-| Buffer-Abort | Chassis → middleware: the chassis ran out of patience and cancelled the buffer. |
-| Block | Prevent a path from proceeding through the chain. On `/`, short-circuits the inner chain (see Terminal and envelope). |
-| Break | No more content is expected for this path. The chassis can send this. |
-| Lock | The path must not be modified for the rest of the stream. |
-| Ping | Chassis -> middleware: verify liveness. Not guaranteed to extend timeouts, but ignoring ping will shorten them. |
-| Pong | Middleware -> Chassis: Confirm liveness |
+Two composition models remain:
 
-**Recursion (0007)** needs no extra machinery: buffer on `/`, issue modifications, flush on `/`. The hold is unconditional, so it has no release predicate. It ends on the structural event (loop resolution).
+- **Sequentially gated transformed streams.** Each middleware consumes the upstream view and its output gates emission to the next layer. This directly expresses onion ordering and makes each layer's mutations input to the next, but requires the engine to define buffering, ordering, and commit propagation at every hop.
+- **Shared upstream observation with engine-side merge.** Multiple layers can observe content without waiting for a fully transformed upstream stream, while the engine merges their mutations. This may reduce avoidable serialization but makes conflict handling, causal ordering, stable IDs, and the meaning of each middleware's synchronized view substantially harder.
 
-### Content ops
-Response streaming is dominated by string appends, which is why json-patch's replace-shaped ops don't work as the basis for content. Re-syncing the whole value per delta is too chatty. A small typed vocabulary covers strings, numbers, lists and maps.
+ADR 0004 currently proposes stack-order, per-path last-writer-wins composition, but that rule alone does not choose between these delivery models. The decision must define when content becomes visible to the next layer and when it crosses the client-facing commit frontier.
 
-### Commit frontier and addressing
-- **Only the uncommitted tail is mutable.** Rewriting after emission would need retroactive buffering. The frontier is per path: buffer withholds it, flush advances it, and lock and break close a path. Paths address only the open frontier of the tree.
-- **Arrays are ordered dicts.** The cases that motivated this are streamed entity lists: block lists and tool_call/result. Each element carries a unique id that middleware addresses it by, and that id↔value association is dictionary structure, with a rearrangeable order. Consequences:
-  - Mutations are keyed: replace, delete and move by id. Insert is add element plus order placement.
-  - Reorder ops edit the order, not the elements.
-  - Two addressing modes. Index works for ops issued now against shared current state. Id is for handles that outlive structural edits: in-flight deltas, buffered flushes, cross-event correlation. json-patch's index paths have exactly this flaw.
-- **Serialization stays array-shaped.** Ids are per-element fields, stripped at adapter and client boundaries, so the client's world stays positional.
-- **Scope:** every array is internally an ordered dict with engine-assigned ids. One rule, one code path. Arrays that are never edited element by element carry unused ids, at negligible cost, since ids never reach serialized output.
+## Client visibility of intermediate loops
 
-### Synthesis and annotation
-- **Synthesize and reorder:** inject new blocks (citations, warnings) and reorder within the uncommitted window. Filtering alone isn't enough.
-- **Annotation ops** are only for content-adjacent metadata the engine *cannot* observe, such as citation payloads on an open block.
-- **Provenance is not on the wire.** The chassis stamps it from what it observes at each stack position (0011). Self-reported provenance is untrustworthy, because it only says what the middleware claims it did. It's also redundant.
-
-### Terminal and envelope
-There are no dedicated terminal ops.
-- **`block /` is the short-circuit (0006).** The chassis turns every layer inside the blocking one into a no-op, sends Break to any inner layer that already received content (backend included), and runs the blocking layer's own response pass on an empty response. Then outer layers run as usual, and the chassis closes the stream. Example: Safety → Memory → Tool → Model → Tool → Memory → Safety becomes Safety → Safety. Content synthesized in the blocking layer's response pass is not blocked.
-  - The same rule applies when the block is issued during the response phase. Already-committed content stays, the blocking layer's response pass may append, and the chassis closes.
-  - **Setting `stop_reason` is the blocking middleware's job.** If it doesn't set one, a refusal looks like an empty response. That's the deployer's choice.
-  - **Buffering is the blocking middleware's job too.** A request-phase filter that passes content through before deciding lets inner layers see partial content. That's a deployment choice, not a protocol gap.
-- **Replace-whole-response** = buffer `/`, modify, flush `/`, the same pattern as recursion.
-- **Errors** are the one terminal event the ops don't already cover, and the commit frontier limits them. Before commit, an error replaces the response cleanly. After commit, it can only be appended after partial content. Avoiding that is a buffering decision, made by the middleware at Begin.
-- **Envelope fields** (`stop_reason`, `usage`) arrive last and can never be emitted early. Rewriting `stop_reason` is the hook into loop control (0007, 0008).
-
-### Engine-side, not wire
-- **Conflicts:** state-sync semantics give per-path last-writer-wins over stack order.
-- **Detection:** middleware matches locally against the synced state, for redaction or guards. There is no in-band detect/match op.
-
-## Still open
-- **Reassembly:** does each middleware's view gate the next one's emission, or do all see the raw stream while the engine merges?
-- **Tool-loop visibility (0007):** does the client see intermediate turns, or only the final answer once the loop resolves?
-- **Concurrent turns:** multiple in-flight turns through one stack means a middleware must keep per-turn state separate — decided here, not separately: Begin is the per-document state-allocation point, and the ID it carries is the correlation key (0003) naming the turn a stream belongs to. What remains is what that ID must guarantee under interleaved streams (e.g. Buffer scopes, lock lifetimes) once 0003 defines it.
+For middleware-triggered recursion (0007), the client API (0012) must expose either only the final response after loop resolution or intermediate responses as separate events. Exposing intermediate responses aids tool progress and debugging but makes loop structure part of the public contract; hiding it keeps a simple response API but requires engine buffering or filtering of intermediate content. This choice is independent of the middleware protocol's ability to stream every loop internally.
 
 # Conversations
 - **2026-11-25:** DESIGN.md §3.3 lists this as a direct consequence of the two-pass contract. The IR-event-stream option was added during the ADR 0001 discussion.
@@ -85,3 +37,4 @@ There are no dedicated terminal ops.
 - **2026-11-26:** Dropped dedicated terminal ops. `block /` is the short-circuit: the chassis turns inner layers into no-ops, sends Break to any that already received content, runs the blocking layer's response pass on an empty response, then closes. Abort is `block /`, and replace-whole-response is buffer/modify/flush. Errors remain, limited by the commit frontier. Setting `stop_reason` and buffering before a block are the blocking middleware's job. If it skips them, the deployer chose an empty-looking refusal or partial leakage.
 - **2026-11-26:** Replaced op-class declaration with a Begin event. The chassis sends Begin to each middleware at the start of every document stream, request and response alike, since they're separate documents. Middleware replies with Buffer or Pass on `/` if it wants to, and silence means normal participation. Note: the chassis can't know what a middleware is: it can't tell Acme ScanTron 3000 whether is a safety filter or a memory system. Middleware is middleware.
 - **2026-12-01** — Concurrency semantics folded in as a detail of this question rather than tracked separately: concurrent-turn separation lives in the same contract (Begin allocates per-stream state; the correlation ID of 0003 names the turn; last-writer-wins fixes cross-middleware composition).
+- **2026-12-02** — Moved the proposed event vocabulary and state-sync mechanics into ADR 0004. Narrowed this question to reassembly across layers and client visibility of intermediate loops; moved correlation details to 0003 and non-participation to 0004.

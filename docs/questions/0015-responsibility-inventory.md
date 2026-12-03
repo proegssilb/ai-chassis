@@ -22,12 +22,13 @@ The inventory of conversation-adjacent responsibilities is agreed, each has an o
 
 # Details
 
-Tension to respect: the engine is deliberately capability-blind (Question 0005 "middleware is middleware" line of reasoning; the chassis cannot know what any middleware *is*), so engine-owned responsibilities must be generic (identity, envelope) rather than semantic (what counts as "a memory"). Anything the engine stamps (identity) must live in the IR envelope and therefore feeds 0012 (public API surface). Anything memory-semantic (what to recall, how to store) belongs to middleware by construction.
+The engine is deliberately capability-blind: ADR 0004 provides a generic streaming protocol and cannot assume that any middleware is a memory system. Engine-owned responsibilities must therefore be generic (identity and envelope) rather than semantic (what counts as "a memory"). Memory-semantic decisions remain middleware responsibilities by construction.
 
-Settled: whatever owns identity and session lifecycle, the **engine is necessarily the channel that communicates the resulting context to middleware** — middleware have no other route to that information. The open questions are therefore about *ownership and semantics* of identity, not about who delivers it.
+ADR 0001's identity fields are part of every request and response envelope. ADR 0004 also places them in `begin`, making the engine the delivery channel to middleware without requiring each content patch to repeat them. This does **not** decide who creates or validates those values, how conversation lifecycle works, or whether clients see the fields directly (0012).
 
-Related: 0002 (what the wire contract carries), 0003 (turn correlation, the one decided case), 0011 (provenance on injected blocks), 0012 (envelope visibility to clients), 0013 (deployer-declared policy in TOML).
+Related: 0003 (stream and turn correlation), 0011 (provenance on injected blocks), 0012 (client visibility and identity input), 0013 (deployer-declared policy), ADR 0001 (identity schema), ADR 0004 (identity delivery).
 
 # Conversations
 
 - **2026-12-01** — Raised in architectural review as design-shaking: the envelope has turn identity but nothing spanning turns. Counterpoint: the mechanism is trivial (two IDs); the real questions are who stamps identity and who owns lifecycle. Scope corrected on the same date: memory was the motivating instance, not the core question — the core question is the responsibility inventory itself, of which memory is one consumer.
+- **2026-12-02** — Added user, conversation, turn, and step identity to ADR 0001 and its `begin` delivery in ADR 0004. Narrowed this question from missing schema/delivery to ownership, lifecycle, recall, retention, and consent.

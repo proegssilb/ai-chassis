@@ -60,11 +60,12 @@ settings as if the chassis was connecting to an already-existing container.
 - **The isolation story moves to the substrate, not the engine.** A remote or
   already-running container carries its own isolation (or none). The engine
   does not enforce it. This is a known loss point.
-- **The wire contract (0002) stays open and is now the binding constraint.**
-  A "connection endpoint" implies *some* wire format; the V1 implementation
-  will almost certainly be HTTP, but the engine should not assume the
-  contract is HTTP-only. 0002 is what actually locks in how much substrate
-  freedom survives.
+- **The connection and message contracts remain separate decisions.**
+  [ADR 0003](./0003-websocket-jsonl-middleware-connections.md) proposes
+  WebSocket/JSONL connections to running middleware, and
+  [ADR 0004](./0004-streaming-jsonl-middleware-protocol.md) proposes the
+  request/response event protocol carried over them. Both remain Proposed;
+  this ADR decides lifecycle and reachability, not their wire semantics.
 - **Export/import stays cheap**: a compose file is self-describing, so a
   system definition that references one is fully portable to a machine with
   Docker.
@@ -91,10 +92,11 @@ Tracked in [../questions/](../questions/README.md):
   path, not demonstrating one), so it closes when this ADR is accepted;
   expressing the endpoint in the TOML schema is tracked separately under
   0013.
-- [0002](../questions/0002-middleware-contract-wire-format.md) — the
-  wire-level shape of the contract (HTTP-uniform vs. schema + adapters);
-  now the binding constraint on how much substrate freedom survives.
+- [0002](../questions/0002-middleware-contract-wire-format.md) — acceptance
+  of the separate connection and message proposals in ADRs 0003 and 0004.
+  This ADR does not assume an HTTP-only contract or decide their semantics.
 - [0013](../questions/0013-toml-schema-completeness.md) — the TOML schema;
-  must express the endpoint (URL-to-compose vs. container + port) and the
-  per-middleware config, including which service in a compose stack is the
-  endpoint.
+  must express the lifecycle declaration (URL-to-compose vs. container +
+  port), per-middleware config, and which service in a compose stack is the
+  endpoint. ADR 0003's WebSocket path and other connection settings are
+  tracked under the same question.

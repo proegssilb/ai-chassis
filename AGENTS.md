@@ -36,6 +36,12 @@ kebab-case name) instead of leaving it in chat. Structure, per file:
   Later conversations append a new dated entry; never overwrite or edit
   an earlier one.
 
+While a question remains open, **`# Summary` and `# Close When` are stable**.
+Do not rewrite them to follow evolving proposals or discussion; record that
+evolution in `# Details`. If architectural evolution makes the question
+entirely irrelevant, close it unanswered with a clear justification instead of
+repurposing it.
+
 Register the new file in `docs/questions/README.md` (status `open`).
 When a question is resolved, mark it `resolved` in the index, fill in
 `# Close When` with what actually closed it, and link the ADR or design

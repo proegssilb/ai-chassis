@@ -16,6 +16,11 @@ Format of each file:
   (`YYYY-MM-DD`) summary of each discussion that argued the question.
   New arguments append; never overwrite an earlier entry.
 
+While a question remains open, **Summary and Close When are stable**. Do not
+rewrite them to follow evolving proposals or discussion; record that evolution
+in Details. If architectural evolution makes the question entirely irrelevant,
+close it unanswered with a clear justification instead of repurposing it.
+
 The index table's "Question" column states the question itself in one
 line — it is not a restatement of the filename.
 
@@ -42,11 +47,11 @@ line — it is not a restatement of the filename.
 
 ## Groups
 
-- **Invocation contract** (DESIGN.md §3.3): 0002, 0003, 0004, 0005
+- **Invocation contract & streaming** (DESIGN.md §3.3; proposed ADRs 0003 and 0004): 0002, 0003, 0004, 0005
 - **Pipeline shape & recursion** (DESIGN.md §3.5): 0006, 0007, 0008
-- **IR & client API** (ADR 0001): 0009, 0010, 0011, 0012
-- **Backend capability** (DESIGN.md §3.5, ADR 0001 adapter boundary): 0014
+- **IR & client API** (proposed ADR 0001): 0009, 0010, 0011, 0012
+- **Backend capability** (DESIGN.md §3.5; ADR 0001 adapter boundary and ADR 0004 `begin`): 0014
 - **Substrate** (DESIGN.md §3.2): 0001 — resolved by [ADR 0002](../adrs/0002-connection-oriented-middleware-substrate.md)
-- **System definition format** (DESIGN.md §3.1): 0013
-- **Identity & responsibility ownership**: 0015
-- **Failure handling**: 0016
+- **System definition format** (DESIGN.md §3.1; ADRs 0002 and 0003): 0013
+- **Identity & responsibility ownership** (ADRs 0001 and 0004): 0015
+- **Failure handling** (ADRs 0003 and 0004): 0016

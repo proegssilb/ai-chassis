@@ -102,14 +102,20 @@ one container). This allows for ai-chassis to both manage middleware for you,
 and for teams with enhanced security requirements to make sure their setups
 are tuned properly.
 
+[ADR 0002](docs/adrs/0002-connection-oriented-middleware-substrate.md) accepts
+this as a connection-oriented substrate: the engine either manages a Compose
+stack or connects to an existing container, but invocation is the same in both
+cases. ADR 0003 separately proposes the WebSocket/JSONL connection protocol;
+neither decision makes process or container identity a correlation key.
+
 ### 3.3 Invocation contract: two-pass, onion-shaped
 
 Middleware isn't a one-way pipe from client to backend. It's **two passes
 through the same ordered stack — an onion, not a conveyor belt.** A request
 passes inward through each middleware layer on its way to the model; the
 response passes back outward through the same layers, in reverse order, on
-its way to the client. Each middleware gets (up to) two hooks, not one: a
-request-phase hook and a response-phase hook.
+its way to the client. Each middleware participates in up to two logical
+phases: request and response. These phases need not be separate network calls.
 
 This allows stateful and stateless middleware equally well. A middleware that
 needs state across the round trip — memory being the clearest case, but also
@@ -143,61 +149,60 @@ backend), response phase runs the *same stack in reverse*, 3→2→1 (backend
 back toward client) — mirrored order, the same guarantee every web
 middleware framework makes.
 
-What this reframes, rather than resolves:
+The two-pass onion shape remains the architectural invariant. Its proposed
+contract is split into three layers:
 
-- **Correlation across the two passes.** Because middleware run as separate
-  external processes (§3.2), not in-process objects that can just close
-  over local state, a middleware instance needs some way to recognize "this
-  response-phase call is the other half of that request-phase call I saw
-  earlier" — a request/invocation ID the engine threads through both calls,
-  at minimum. This matters more for substrates with no guaranteed process
-  affinity (e.g. HTTP middleware behind a load balancer) than for a
-  long-lived container that can just hold the state in memory.
-- **Streaming responses.** A response-phase pass that runs once, after the
-  full response is available, is straightforward but kills token-by-token
-  streaming to the client. A pass that runs per-chunk is streaming-friendly
-  but means "the response" a middleware sees on the way out is partial,
-  which is a much harder thing for a middleware to reason about or mutate
-  correctly.
-- **Substrate-level shape of the contract** — HTTP-uniform interface vs. a
-  transport-independent schema with per-substrate adapters (per §3.2) —
-  which is a separate question from the two-pass shape itself: the onion
-  model says *what* the contract needs to express (a request phase and a
-  response phase, correlated), not *how* each substrate physically carries
-  that.
-- **Control flow implementation.** Recursion (for tools — see §3.5 for the
-  heavy-vs-light re-entry trade-off) and short-circuiting (for caching and
-  rate-limiting) will have to be available to middleware. How the signaling
-  works for those two cases while staying inside the onion-style layering
-  principle is a detail that will have to be evaluated.
+- **Request/response schema.** [ADR 0001](docs/adrs/0001-native-interchange-format-for-context-windows.md)
+  proposes a vendor-neutral IR. Every request and response envelope carries
+  `user_id`, `conversation_id`, `turn_id`, and `step`; matching phases share
+  turn and step identity, while middleware-triggered loops increment `step`.
+- **Middleware connections.** [ADR 0003](docs/adrs/0003-websocket-jsonl-middleware-connections.md)
+  proposes persistent, bidirectional WebSocket connections carrying one
+  complete JSONL record per WebSocket text message. Multiple streams can share a
+  connection; protocol IDs, not connection identity, correlate their data.
+- **Streaming protocol.** [ADR 0004](docs/adrs/0004-streaming-jsonl-middleware-protocol.md)
+  proposes separate request and response IR document streams with `begin`
+  identity metadata, per-record `stream_id`, `(op, path, value)` state
+  synchronization, buffering, and commit frontiers.
 
-This contract is arguably the most architecturally important unresolved
-piece of the whole project, since it determines how much freedom exists on
-the substrate question later.
+These ADRs are **Proposed**, not accepted. The remaining contract questions
+are tracked separately:
+
+- **Contract acceptance** (0002): whether ADRs 0003 and 0004 become the V1
+  connection and message contracts.
+- **Correlation** (0003): exact guarantees linking request/response streams,
+  `turn_id`/`step`, and protocol `stream_id` under recursion and interleaving.
+- **Non-participation** (0004): whether per-document `pass /` is sufficient
+  without static capability declarations.
+- **Reassembly and visibility** (0005): how transformed streams gate each
+  layer and whether clients see intermediate tool-loop responses.
+- **Control flow** (0006–0008): stack shape, short-circuit behavior,
+  heavy-versus-light recursion, and termination policy above the proposed
+  buffer/flush/block mechanism.
 
 ### 3.4 Request flow (illustrative, not final)
 
 The stack in §3.3's diagram is what the TOML file describes: an ordered
-list of middleware, each backed by one of the candidate execution
-substrates.
+list of middleware reachable through connection-oriented endpoints.
 
 ```mermaid
 flowchart TB
-    mw1[Middleware 1] -.runs on.-> substrates
-    mw2[Middleware 2] -.runs on.-> substrates
-    mw3[Middleware 3] -.runs on.-> substrates
+    mw1[Middleware 1] -.reachable as.-> endpoints
+    mw2[Middleware 2] -.reachable as.-> endpoints
+    mw3[Middleware 3] -.reachable as.-> endpoints
 
-    subgraph substrates[middleware execution substrates]
-        docker[Docker]
-        wasm[Wasm]
-        http[Remote HTTP]
+    subgraph endpoints[middleware endpoints]
+        compose[Compose-managed stack]
+        existing[Already-running container]
     end
 ```
 
-Each middleware's substrate, config, and position in the stack are what the
-TOML file records. The stack shown is linear for simplicity; whether the
-real model is strictly linear, a DAG, or allows branching/short-circuiting
-is part of the open invocation-contract question above.
+Each middleware's lifecycle declaration, connection endpoint, config, and
+position in the stack are what the TOML file records. ADR 0002 accepts the
+two lifecycle/reachability modes; ADR 0003 proposes WebSocket/JSONL as their
+common connection protocol. The stack shown is linear for simplicity;
+whether the real model is strictly linear, a DAG, or allows
+branching/short-circuiting remains open under 0006.
 
 ### 3.5 Recursion: how much of the stack re-runs?
 
@@ -268,8 +273,9 @@ open items in §3.3 — it makes them sharper:
 - A middleware engine process that can load a system definition from TOML
   and assemble the corresponding pipeline.
 - Export of a running/loaded system's definition back out to TOML.
-- At least one working execution substrate for middleware (not necessarily
-  all three candidates) so the pipeline concept is real, not theoretical.
+- The accepted connection-oriented substrate (ADR 0002): reach middleware
+  through a Compose-managed stack or an already-running container so the
+  pipeline concept is real, not theoretical.
 - At least one inference backend connection (e.g. Ollama) so a request can
   flow end-to-end: client → engine → middleware → backend → client.
 - An API surface client applications call instead of calling an LLM
@@ -282,8 +288,8 @@ deliverable):
   early prototypes, easy to implement in middleware.
 - A plugin marketplace or ecosystem of pre-built middleware. Important, but
   needs the concept proven before it's worth building.
-- Support for every candidate substrate simultaneously. Easy enough to add
-  later.
+- Additional lifecycle or substrate mechanisms beyond ADR 0002. Easy enough
+  to add later.
 - A UI. V1 is API/config-level only. Important, doesn't prove the concept.
 
 ## 5. Philosophy
@@ -342,40 +348,37 @@ just whatever tool call falls out the other end.
   by [ADR 0002](docs/adrs/0002-connection-oriented-middleware-substrate.md):
   the engine is connection-oriented — reach a URL-to-compose file or an
   already-running container + port, rather than picking one substrate. (§3.2)
-- [0002](docs/questions/0002-middleware-contract-wire-format.md) —
-  what the invocation contract looks like at the substrate level
-  (HTTP-uniform interface vs. schema + per-substrate adapters).
-  (§3.3 — the biggest open item; the two-pass *shape* is settled, the
-  wire-level details are not.)
-- [0003](docs/questions/0003-two-pass-correlation-id.md) — how a
-  middleware's response-phase call is correlated with its own earlier
-  request-phase call when the two happen as separate invocations of a
-  separate external process. (§3.3)
-- [0004](docs/questions/0004-middleware-non-participation-signaling.md)
-  — how middleware signals its lack of participation in a hook event.
-- [0005](docs/questions/0005-streaming-through-response-phase.md) —
-  whether the response phase runs once on the full response (simple,
-  kills streaming) or per-chunk (streaming-friendly, harder for
-  middleware to reason about). (§3.3)
-- [0006](docs/questions/0006-pipeline-shape-linear-vs-dag.md) —
-  whether the pipeline is linear, a DAG, or allows short-circuiting /
-  fan-out, and how short-circuiting interacts with a response phase that
-  expects to walk back out through the stack it entered.
-- [0007](docs/questions/0007-heavy-vs-light-recursion.md) — heavy vs.
-  light recursion for middleware-triggered loops: does a loop re-enter
-  the whole stack from the top, or only the layer that triggered it and
-  everything inward of it — and how does the engine track where
-  "re-entry" starts for the light case? (§3.5)
-- [0008](docs/questions/0008-loop-termination.md) — how a
-  middleware-triggered loop terminates: max iterations, a timeout, a
-  middleware declining to loop again, some combination? (§3.5)
-- [0013](docs/questions/0013-toml-schema-completeness.md) — what the
-  TOML schema actually needs to express to be a *complete* system
-  definition (middleware graph + config + backend connection), and
-  what's the minimum viable version of that for V1. (§3.1)
-
-IR and client-API questions (raised with [ADR 0001](docs/adrs/0001-native-interchange-format-for-context-windows.md)):
-[0009](docs/questions/0009-ir-block-type-inventory.md),
-[0010](docs/questions/0010-ir-system-shape.md),
-[0011](docs/questions/0011-provenance-rewrite-semantics.md),
-[0012](docs/questions/0012-public-api-surface.md).
+- **Proposed contract stack, not yet accepted:**
+  - [ADR 0001](docs/adrs/0001-native-interchange-format-for-context-windows.md)
+    defines the request/response schema and identity fields, not transport or
+    public API exposure.
+  - [ADR 0003](docs/adrs/0003-websocket-jsonl-middleware-connections.md)
+    proposes persistent WebSocket/JSONL middleware connections.
+  - [ADR 0004](docs/adrs/0004-streaming-jsonl-middleware-protocol.md)
+    proposes request/response state-sync streams over those connections.
+- **Contract and streaming:** [0002](docs/questions/0002-middleware-contract-wire-format.md)
+  tracks acceptance of ADRs 0003/0004; [0003](docs/questions/0003-two-pass-correlation-id.md)
+  tracks exact cross-phase stream identity; [0004](docs/questions/0004-middleware-non-participation-signaling.md)
+  tracks static versus per-document non-participation; and
+  [0005](docs/questions/0005-streaming-through-response-phase.md) tracks
+  reassembly and client visibility of intermediate loops. (§3.3)
+- **Pipeline shape and recursion:** [0006](docs/questions/0006-pipeline-shape-linear-vs-dag.md),
+  [0007](docs/questions/0007-heavy-vs-light-recursion.md), and
+  [0008](docs/questions/0008-loop-termination.md) decide stack shape,
+  heavy/light re-entry, and termination above ADR 0004's mechanism. (§3.5)
+- **IR and client API:** [0009](docs/questions/0009-ir-block-type-inventory.md),
+  [0010](docs/questions/0010-ir-system-shape.md),
+  [0011](docs/questions/0011-provenance-rewrite-semantics.md), and
+  [0012](docs/questions/0012-public-api-surface.md) cover block types, system
+  shape, provenance lifecycle, and public projection of the proposed schema.
+- **System definition:** [0013](docs/questions/0013-toml-schema-completeness.md)
+  covers the TOML needed to round-trip lifecycle, WebSocket endpoints,
+  middleware configuration, and backend connections. (§3.1)
+- **Backend capability:** [0014](docs/questions/0014-backend-capability-discovery.md)
+  covers capability declaration and possible `begin` metadata.
+- **Identity and responsibility:** [0015](docs/questions/0015-responsibility-inventory.md)
+  covers ownership and lifecycle of the identity fields now present in ADR
+  0001, plus memory, recall, retention, and consent.
+- **Failure handling:** [0016](docs/questions/0016-middleware-failure-modes.md)
+  covers malformed events, timeouts, disconnect/reconnect, retries, and
+  partial-stream failure under ADRs 0003/0004.

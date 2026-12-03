@@ -1,4 +1,4 @@
-# ADR 0001 — Native interchange format for context windows
+# ADR 0001 — Request/response schema for context windows
 
 **Status:** Proposed
 
@@ -10,8 +10,8 @@ schema as the engine's internal format and write one small adapter for the
 rest. That fails for two reasons:
 
 1. **The engine's context window is not a vendor's context window.**
-   Middleware (§3.2 of DESIGN.md) needs to see and annotate per-block
-   provenance ("which RAG document / memory hit produced this text"),
+   Middleware (§3.2 of DESIGN.md) needs to see per-block provenance
+   ("which RAG document / memory hit produced this text"),
    and the engine must carry turn identity across the
    request/response loops of tool calling (§3.5). No vendor schema
    expresses either.
@@ -28,11 +28,12 @@ future middleware author, for no benefit the engine needs.
 
 ## Decision (proposed)
 
-The engine defines its own JSON **interchange format (IR)** for a
-context window and passes it to a per-backend adapter. The IR is
-defined as the *least* superset of the vendor schemas: every concept
-either vendor expresses has a home in the IR, and the IR adds the
-concepts the engine itself needs. It does not add concepts beyond that.
+The engine defines its own JSON **request/response schema (IR)** for a
+context window and passes requests and responses in that schema to a
+per-backend adapter. The IR is defined as the *least* superset of the
+vendor schemas: every concept either vendor expresses has a home in the
+IR, and the IR adds the concepts the engine itself needs. It does not add
+concepts beyond that.
 
 Core shape:
 
@@ -44,14 +45,22 @@ Core shape:
 - A first-class **`tool` role** for tool results, so neither vendor's
   workaround (Anthropic's `tool_result` inside a user message,
   OpenAI's pseudo `role:"tool"` message) leaks into middleware code.
-- **`turn_id` / `step`** on the envelope: identity for the
-   multi-loop turns of §3.5, used to correlate request- and
-   response-phase middleware calls.
+- Every request and response envelope carries four identity fields:
+  - **`user_id`** identifies the user on whose behalf the request runs.
+  - **`conversation_id`** identifies the conversation across turns.
+  - **`turn_id`** identifies one logical turn, including any tool-call
+    loops of §3.5.
+  - **`step`** is the one-based step number within that turn. A request
+    and its corresponding response have the same `turn_id` and `step`;
+    each middleware-triggered loop increments `step`.
+
+  Ownership of user and conversation identity, and the conversation
+  lifecycle, remain open under 0015.
 - **`provenance`** on blocks: `{ middleware, source }`, so downstream
-   middleware can attribute, filter, or strip injected context. It is
-   **stamped by the engine, never written by middleware** — the engine
-   sees at each stack position who emitted and touched each block
-   (lifecycle rule open: 0011).
+  middleware can attribute, filter, or strip injected context. It is
+  **stamped by the engine, never written by middleware** — the engine
+  sees at each stack position who emitted and touched each block
+  (lifecycle rule open: 0011).
 - A unified **`stop_reason`** enum: `end_turn`, `tool_call`,
   `max_tokens`, `stop_sequence`, `filtered`.
 
@@ -59,6 +68,8 @@ Illustrative request:
 
 ```json
 {
+  "user_id": "user-42",
+  "conversation_id": "conversation-abc",
   "turn_id": "turn-abc123",
   "step": 1,
   "model": "llama3.1:8b",
@@ -86,6 +97,8 @@ Illustrative tool-call response:
 
 ```json
 {
+  "user_id": "user-42",
+  "conversation_id": "conversation-abc",
   "turn_id": "turn-abc123",
   "step": 1,
   "blocks": [
@@ -99,9 +112,15 @@ Illustrative tool-call response:
 
 ## Consequences
 
-- The engine owns a **public wire format**: it is both the internal IR
-  and the client API surface (§4), so its design is a commitment, not
-  an implementation detail.
+- The engine owns a **request/response schema**, not a middleware
+  transport or invocation protocol. [ADR 0003](./0003-websocket-jsonl-middleware-connections.md)
+  proposes how the engine connects to middleware, and
+  [ADR 0004](./0004-streaming-jsonl-middleware-protocol.md) proposes how
+  it streams IR request/response data over that connection.
+- The IR is the candidate client API surface (§4), but whether clients
+  see it as-is or through a projection that hides engine-internal fields
+  remains open under 0012. This ADR defines the schema, not its public
+  exposure.
 - Each backend gets a **bidirectional adapter** (IR→vendor on the way
   out, vendor→IR on the way back). Translating the example above:
   - Anthropic: `system[]` → top-level `system` string; `tool_call`
@@ -113,9 +132,10 @@ Illustrative tool-call response:
     string**; `role:"tool"` → `role:"tool"` message (maps 1:1);
     `stop_reason` `tool_call`→`tool_calls`, `end_turn`→`stop`,
     `max_tokens`→`length`.
-- **Lossy in both directions, at known points.** `provenance` and
-  `turn_id`/`step` are dropped at every boundary (they are
-  engine-internal). `stop_reason:"filtered"` has no Anthropic
+- **Lossy in both directions, at known points.** `provenance`,
+  `user_id`, `conversation_id`, `turn_id`, and `step` are dropped at
+  backend boundaries; they identify engine and product context, not
+  vendor context. `stop_reason:"filtered"` has no Anthropic
   equivalent and maps lossily to `end_turn`. Anthropic `thinking`
   blocks have no OpenAI equivalent (or map to the newer `reasoning`
   field) — the adapter decides per backend. The IR must remain the LCM
@@ -152,8 +172,11 @@ Tracked in [../questions/](../questions/README.md):
   `provenance` interacts with a middleware that rewrites or drops
   blocks it did not produce.
 - [0005](../questions/0005-streaming-through-response-phase.md) —
-  streaming: per-chunk IR events, or the two options tracked in
-  DESIGN.md §7.
+  response-stream reassembly and client visibility still open under the
+  protocol proposed by ADR 0004.
 - [0012](../questions/0012-public-api-surface.md) — client API
   surface: the IR envelope as-is, or a thinner public wrapper hiding
-  `turn_id`/`step`/`provenance` from end clients.
+  engine-internal fields from end clients.
+- [0015](../questions/0015-responsibility-inventory.md) — ownership
+  and lifecycle of `user_id` and `conversation_id`, and which layer
+  assigns or validates them.
